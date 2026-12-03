@@ -1,0 +1,144 @@
+---
+import '../styles/global.css';
+
+interface Props {
+  title: string;
+  active?: 'packages' | 'items' | 'faqs' | 'settings' | 'account';
+}
+const { title, active } = Astro.props;
+const admin = Astro.locals.admin;
+const links = [
+  { key: 'packages', href: '/admin/packages', label: 'Packages & bundles' },
+  { key: 'items', href: '/admin/items', label: 'Package items' },
+  { key: 'faqs', href: '/admin/faqs', label: 'FAQ' },
+  { key: 'settings', href: '/admin/settings', label: 'Settings' },
+  { key: 'account', href: '/admin/account', label: 'Account' },
+];
+const saved = Astro.url.searchParams.get('saved');
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex, nofollow" />
+    <title>{title} | Jemaw admin</title>
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
+  </head>
+  <body class="min-h-screen bg-mint-50 text-forest-950">
+    <header class="bg-forest-900 text-white">
+      <div class="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-3 px-4 py-3">
+        <a href="/admin/packages" class="flex items-center gap-2 font-semibold">
+          <img src="/logo-96.webp" alt="" width="32" height="32" class="h-8 w-8 rounded" />
+          Jemaw admin
+        </a>
+        {
+          admin && (
+            <div class="flex items-center gap-3 text-sm">
+              <a href="/en" target="_blank" class="text-white/80 underline-offset-4 hover:underline">View site</a>
+              <form method="post" action="/admin/logout">
+                <button class="rounded-full border border-white/30 px-3 py-1 hover:bg-white/10">Log out</button>
+              </form>
+            </div>
+          )
+        }
+      </div>
+      {
+        admin && (
+          <nav class="mx-auto flex max-w-5xl gap-1 overflow-x-auto px-4 pb-2 text-sm" aria-label="Admin">
+            {links.map((l) => (
+              <a
+                href={l.href}
+                class={`whitespace-nowrap rounded-full px-3 py-1.5 ${active === l.key ? 'bg-jade-400 font-semibold text-forest-950' : 'text-white/80 hover:bg-white/10'}`}
+                aria-current={active === l.key ? 'page' : undefined}
+              >
+                {l.label}
+              </a>
+            ))}
+          </nav>
+        )
+      }
+    </header>
+    <main class="mx-auto max-w-5xl px-4 py-8">
+      <h1 class="mb-6 text-2xl font-bold">{title}</h1>
+      {saved && <p class="mb-6 rounded-lg bg-jade-400/20 px-4 py-3 text-sm font-medium" role="status">Saved. The public site updates within a minute.</p>}
+      <slot />
+    </main>
+  </body>
+</html>
+
+<style is:global>
+  .field label,
+  .label {
+    display: block;
+    font-size: 0.875rem;
+    font-weight: 600;
+    margin-bottom: 0.25rem;
+  }
+  .field input[type='text'],
+  .field input[type='email'],
+  .field input[type='password'],
+  .field input[type='number'],
+  .field input[type='url'],
+  .field input[type='tel'],
+  .field select,
+  .field textarea {
+    width: 100%;
+    border: 1px solid rgb(11 61 46 / 0.2);
+    border-radius: 0.5rem;
+    background: white;
+    padding: 0.55rem 0.75rem;
+  }
+  .field textarea {
+    min-height: 5rem;
+  }
+  .hint {
+    font-size: 0.8rem;
+    color: rgb(11 61 46 / 0.65);
+    margin-top: 0.25rem;
+  }
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    border-radius: 9999px;
+    background: var(--color-forest-900);
+    color: white;
+    font-weight: 600;
+    padding: 0.6rem 1.25rem;
+  }
+  .btn:hover {
+    background: var(--color-forest-800);
+  }
+  .btn-light {
+    display: inline-flex;
+    align-items: center;
+    border-radius: 9999px;
+    border: 1px solid rgb(11 61 46 / 0.25);
+    padding: 0.55rem 1.1rem;
+    font-weight: 600;
+  }
+  .btn-danger {
+    display: inline-flex;
+    align-items: center;
+    border-radius: 9999px;
+    border: 1px solid #b91c1c;
+    color: #b91c1c;
+    padding: 0.55rem 1.1rem;
+    font-weight: 600;
+  }
+  .card {
+    background: white;
+    border: 1px solid rgb(11 61 46 / 0.1);
+    border-radius: 1rem;
+    padding: 1.25rem;
+  }
+  .error {
+    background: #fee2e2;
+    color: #991b1b;
+    border-radius: 0.5rem;
+    padding: 0.75rem 1rem;
+    margin-bottom: 1.5rem;
+    font-size: 0.9rem;
+  }
+</style>

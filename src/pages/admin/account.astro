@@ -1,0 +1,56 @@
+---
+import { env } from 'cloudflare:workers';
+import AdminLayout from '../../layouts/AdminLayout.astro';
+import { checkCredentials, createSession } from '../../lib/auth';
+import { hashPassword } from '../../lib/password.js';
+import { str } from '../../lib/form';
+
+const db = env.DB;
+const admin = Astro.locals.admin!;
+let error = '';
+
+if (Astro.request.method === 'POST') {
+  const form = await Astro.request.formData();
+  const current = str(form, 'current', 200);
+  const next = str(form, 'next', 200);
+  const confirm = str(form, 'confirm', 200);
+  if (!(await checkCredentials(db, admin.email, current))) {
+    error = 'Current password is wrong.';
+  } else if (next.length < 10) {
+    error = 'New password must be at least 10 characters.';
+  } else if (next !== confirm) {
+    error = 'The new passwords do not match.';
+  } else {
+    // Changing the password signs out every other device.
+    await db.batch([
+      db.prepare('UPDATE admins SET password_hash = ? WHERE id = ?').bind(await hashPassword(next), admin.id),
+      db.prepare('DELETE FROM sessions WHERE admin_id = ?').bind(admin.id),
+    ]);
+    await createSession(db, Astro.cookies, admin.id, Astro.url.protocol === 'https:');
+    return Astro.redirect('/admin/account?saved=1', 303);
+  }
+  Astro.response.status = 400;
+}
+---
+
+<AdminLayout title="Account" active="account">
+  <p class="mb-6 text-sm">Signed in as <strong>{admin.email}</strong>.</p>
+  <form method="post" class="card max-w-md space-y-4">
+    <h2 class="text-lg font-semibold">Change password</h2>
+    {error && <p class="error" role="alert">{error}</p>}
+    <div class="field">
+      <label for="current">Current password</label>
+      <input id="current" name="current" type="password" autocomplete="current-password" required />
+    </div>
+    <div class="field">
+      <label for="next">New password</label>
+      <input id="next" name="next" type="password" autocomplete="new-password" minlength="10" required />
+      <p class="hint">At least 10 characters. Changing it signs out other devices.</p>
+    </div>
+    <div class="field">
+      <label for="confirm">Repeat new password</label>
+      <input id="confirm" name="confirm" type="password" autocomplete="new-password" minlength="10" required />
+    </div>
+    <button class="btn">Change password</button>
+  </form>
+</AdminLayout>

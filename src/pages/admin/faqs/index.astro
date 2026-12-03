@@ -1,0 +1,28 @@
+---
+import { env } from 'cloudflare:workers';
+import AdminLayout from '../../../layouts/AdminLayout.astro';
+import type { FaqRow } from '../../../lib/catalog';
+
+const { results: faqs } = await env.DB.prepare('SELECT * FROM faqs ORDER BY sort, id').all<FaqRow>();
+---
+
+<AdminLayout title="FAQ" active="faqs">
+  <div class="mb-6"><a href="/admin/faqs/new" class="btn">New question</a></div>
+  {
+    faqs.length === 0 ? (
+      <p class="card">No questions yet. The FAQ section stays hidden until you add one.</p>
+    ) : (
+      <ul class="space-y-2">
+        {faqs.map((f) => (
+          <li class="card flex items-center gap-4 py-3">
+            <span class="flex-1">
+              <span class="block font-medium">{f.q_en}</span>
+              <span class="block text-xs text-forest-900/60">{f.visible ? 'Visible' : 'Hidden'} · order {f.sort}</span>
+            </span>
+            <a href={`/admin/faqs/${f.id}`} class="font-semibold text-forest-700 underline-offset-4 hover:underline">Edit</a>
+          </li>
+        ))}
+      </ul>
+    )
+  }
+</AdminLayout>

@@ -1,0 +1,41 @@
+@import 'tailwindcss';
+@import '@fontsource/poppins/400.css';
+@import '@fontsource/poppins/600.css';
+@import '@fontsource/poppins/700.css';
+@import '@fontsource/noto-sans-ethiopic/400.css';
+@import '@fontsource/noto-sans-ethiopic/600.css';
+@import '@fontsource/noto-sans-ethiopic/700.css';
+
+@theme {
+  /* Brand colours taken from the Jemaw flyer and logo. */
+  --color-forest-950: #06261c;
+  --color-forest-900: #0b3d2e;
+  --color-forest-800: #0f5139;
+  --color-forest-700: #146846;
+  --color-jade-400: #3ddc84;
+  --color-jade-300: #6ee7a3;
+  --color-mint-50: #f1faf5;
+  --color-mint-100: #e0f3e8;
+
+  --font-sans: 'Poppins', 'Noto Sans Ethiopic', ui-sans-serif, system-ui, sans-serif;
+  --font-ethiopic: 'Noto Sans Ethiopic', 'Poppins', ui-sans-serif, system-ui, sans-serif;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+html:lang(am) body {
+  font-family: var(--font-ethiopic);
+}
+
+:focus-visible {
+  outline: 3px solid var(--color-jade-400);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+}

@@ -1,0 +1,110 @@
+---
+import { env } from 'cloudflare:workers';
+import AdminLayout from '../../../layouts/AdminLayout.astro';
+import { ICONS, type Icon, type ItemRow } from '../../../lib/catalog';
+import { int, routeId, str } from '../../../lib/form';
+
+const db = env.DB;
+const id = routeId(Astro.params.id);
+if (id === null) return new Response('Not found', { status: 404 });
+
+let item: ItemRow | null = null;
+if (id !== 'new') {
+  item = await db.prepare('SELECT * FROM items WHERE id = ?').bind(id).first<ItemRow>();
+  if (!item) return new Response('Not found', { status: 404 });
+}
+
+let error = '';
+let values: Partial<ItemRow> = item ?? { icon: 'other', sort: 0 };
+
+if (Astro.request.method === 'POST') {
+  const form = await Astro.request.formData();
+  if (form.get('action') === 'delete' && item) {
+    await db.prepare('DELETE FROM items WHERE id = ?').bind(item.id).run();
+    return Astro.redirect('/admin/items?saved=1', 303);
+  }
+  const icon = str(form, 'icon', 20);
+  values = {
+    name_en: str(form, 'name_en', 120),
+    name_am: str(form, 'name_am', 120),
+    desc_en: str(form, 'desc_en', 500),
+    desc_am: str(form, 'desc_am', 500),
+    icon: ((ICONS as readonly string[]).includes(icon) ? icon : 'other') as Icon,
+    sort: int(form, 'sort'),
+  };
+  if (!values.name_en) {
+    error = 'English name is required.';
+    Astro.response.status = 400;
+  } else {
+    if (item) {
+      await db
+        .prepare('UPDATE items SET name_en=?, name_am=?, desc_en=?, desc_am=?, icon=?, sort=? WHERE id=?')
+        .bind(values.name_en, values.name_am, values.desc_en, values.desc_am, values.icon, values.sort, item.id)
+        .run();
+    } else {
+      await db
+        .prepare('INSERT INTO items (name_en, name_am, desc_en, desc_am, icon, sort) VALUES (?,?,?,?,?,?)')
+        .bind(values.name_en, values.name_am, values.desc_en, values.desc_am, values.icon, values.sort)
+        .run();
+    }
+    return Astro.redirect('/admin/items?saved=1', 303);
+  }
+}
+
+const iconLabels: Record<string, string> = {
+  instagram: 'Instagram',
+  tiktok: 'TikTok',
+  facebook: 'Facebook',
+  telegram: 'Telegram',
+  story: 'Story / phone',
+  video: 'Video',
+  list: 'List',
+  other: 'Star (other)',
+};
+---
+
+<AdminLayout title={item ? `Edit item: ${item.name_en}` : 'New item'} active="items">
+  <form method="post" class="space-y-6">
+    {error && <p class="error" role="alert">{error}</p>}
+    <div class="card grid gap-4 md:grid-cols-2">
+      <div class="field">
+        <label for="name_en">Name (English)</label>
+        <input id="name_en" name="name_en" type="text" required maxlength="120" value={values.name_en ?? ''} />
+      </div>
+      <div class="field">
+        <label for="name_am">Name (Amharic)</label>
+        <input id="name_am" name="name_am" type="text" maxlength="120" lang="am" value={values.name_am ?? ''} />
+      </div>
+      <div class="field">
+        <label for="desc_en">Description (English)</label>
+        <textarea id="desc_en" name="desc_en" maxlength="500">{values.desc_en ?? ''}</textarea>
+      </div>
+      <div class="field">
+        <label for="desc_am">Description (Amharic)</label>
+        <textarea id="desc_am" name="desc_am" maxlength="500" lang="am">{values.desc_am ?? ''}</textarea>
+      </div>
+      <div class="field">
+        <label for="icon">Icon</label>
+        <select id="icon" name="icon">
+          {ICONS.map((i) => <option value={i} selected={values.icon === i}>{iconLabels[i]}</option>)}
+        </select>
+      </div>
+      <div class="field">
+        <label for="sort">Display order</label>
+        <input id="sort" name="sort" type="number" value={values.sort ?? 0} />
+      </div>
+    </div>
+    <div class="flex gap-3">
+      <button class="btn">Save</button>
+      <a href="/admin/items" class="btn-light">Cancel</a>
+    </div>
+  </form>
+  {
+    item && (
+      <form method="post" class="mt-10 border-t border-forest-900/10 pt-6" onsubmit="return confirm('Delete this item? It will be removed from every package that uses it.')">
+        <input type="hidden" name="action" value="delete" />
+        <button class="btn-danger">Delete item</button>
+      </form>
+    )
+  }
+</AdminLayout>

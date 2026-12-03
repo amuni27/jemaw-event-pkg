@@ -1,0 +1,37 @@
+---
+import { env } from 'cloudflare:workers';
+import AdminLayout from '../../../layouts/AdminLayout.astro';
+import Icon from '../../../components/Icon.astro';
+import type { ItemRow } from '../../../lib/catalog';
+
+const { results: items } = await env.DB.prepare(
+  'SELECT i.*, (SELECT COUNT(*) FROM package_items pi WHERE pi.item_id = i.id) AS used FROM items i ORDER BY sort, id',
+).all<ItemRow & { used: number }>();
+---
+
+<AdminLayout title="Package items" active="items">
+  <div class="mb-6"><a href="/admin/items/new" class="btn">New item</a></div>
+  <p class="mb-4 text-sm text-forest-900/70">Items are the services packages are built from, such as "Instagram feed post". Create them once and reuse them in any package.</p>
+  {
+    items.length === 0 ? (
+      <p class="card">No items yet.</p>
+    ) : (
+      <ul class="space-y-2">
+        {items.map((i) => (
+          <li class="card flex items-center gap-4 py-3">
+            <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-mint-100 text-forest-800">
+              <Icon name={i.icon} class="h-5 w-5" />
+            </span>
+            <span class="flex-1">
+              <span class="block font-medium">{i.name_en}</span>
+              <span class="block text-xs text-forest-900/60">
+                {i.name_am || 'No Amharic name yet'} · used in {i.used} package{i.used === 1 ? '' : 's'}
+              </span>
+            </span>
+            <a href={`/admin/items/${i.id}`} class="font-semibold text-forest-700 underline-offset-4 hover:underline">Edit</a>
+          </li>
+        ))}
+      </ul>
+    )
+  }
+</AdminLayout>

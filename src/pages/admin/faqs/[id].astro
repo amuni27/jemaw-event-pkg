@@ -1,0 +1,96 @@
+---
+import { env } from 'cloudflare:workers';
+import AdminLayout from '../../../layouts/AdminLayout.astro';
+import type { FaqRow } from '../../../lib/catalog';
+import { bool, int, routeId, str } from '../../../lib/form';
+
+const db = env.DB;
+const id = routeId(Astro.params.id);
+if (id === null) return new Response('Not found', { status: 404 });
+
+let faq: FaqRow | null = null;
+if (id !== 'new') {
+  faq = await db.prepare('SELECT * FROM faqs WHERE id = ?').bind(id).first<FaqRow>();
+  if (!faq) return new Response('Not found', { status: 404 });
+}
+
+let error = '';
+let values: Partial<FaqRow> = faq ?? { visible: 1, sort: 0 };
+
+if (Astro.request.method === 'POST') {
+  const form = await Astro.request.formData();
+  if (form.get('action') === 'delete' && faq) {
+    await db.prepare('DELETE FROM faqs WHERE id = ?').bind(faq.id).run();
+    return Astro.redirect('/admin/faqs?saved=1', 303);
+  }
+  values = {
+    q_en: str(form, 'q_en', 300),
+    q_am: str(form, 'q_am', 300),
+    a_en: str(form, 'a_en', 2000),
+    a_am: str(form, 'a_am', 2000),
+    visible: bool(form, 'visible'),
+    sort: int(form, 'sort'),
+  };
+  if (!values.q_en || !values.a_en) {
+    error = 'English question and answer are required.';
+    Astro.response.status = 400;
+  } else {
+    if (faq) {
+      await db
+        .prepare('UPDATE faqs SET q_en=?, q_am=?, a_en=?, a_am=?, visible=?, sort=? WHERE id=?')
+        .bind(values.q_en, values.q_am, values.a_en, values.a_am, values.visible, values.sort, faq.id)
+        .run();
+    } else {
+      await db
+        .prepare('INSERT INTO faqs (q_en, q_am, a_en, a_am, visible, sort) VALUES (?,?,?,?,?,?)')
+        .bind(values.q_en, values.q_am, values.a_en, values.a_am, values.visible, values.sort)
+        .run();
+    }
+    return Astro.redirect('/admin/faqs?saved=1', 303);
+  }
+}
+---
+
+<AdminLayout title={faq ? 'Edit question' : 'New question'} active="faqs">
+  <form method="post" class="space-y-6">
+    {error && <p class="error" role="alert">{error}</p>}
+    <div class="card grid gap-4 md:grid-cols-2">
+      <div class="field">
+        <label for="q_en">Question (English)</label>
+        <input id="q_en" name="q_en" type="text" required maxlength="300" value={values.q_en ?? ''} />
+      </div>
+      <div class="field">
+        <label for="q_am">Question (Amharic)</label>
+        <input id="q_am" name="q_am" type="text" maxlength="300" lang="am" value={values.q_am ?? ''} />
+      </div>
+      <div class="field">
+        <label for="a_en">Answer (English)</label>
+        <textarea id="a_en" name="a_en" required maxlength="2000">{values.a_en ?? ''}</textarea>
+      </div>
+      <div class="field">
+        <label for="a_am">Answer (Amharic)</label>
+        <textarea id="a_am" name="a_am" maxlength="2000" lang="am">{values.a_am ?? ''}</textarea>
+      </div>
+      <div class="field">
+        <label for="sort">Display order</label>
+        <input id="sort" name="sort" type="number" value={values.sort ?? 0} />
+      </div>
+      <div class="flex items-center gap-2">
+        <input id="visible" name="visible" type="checkbox" checked={!!values.visible} class="h-5 w-5" />
+        <label for="visible" class="font-semibold">Show on the website</label>
+      </div>
+    </div>
+    <div class="flex gap-3">
+      <button class="btn">Save</button>
+      <a href="/admin/faqs" class="btn-light">Cancel</a>
+    </div>
+  </form>
+  {
+    faq && (
+      <form method="post" class="mt-10 border-t border-forest-900/10 pt-6" onsubmit="return confirm('Delete this question?')">
+        <input type="hidden" name="action" value="delete" />
+        <button class="btn-danger">Delete question</button>
+      </form>
+    )
+  }
+</AdminLayout>

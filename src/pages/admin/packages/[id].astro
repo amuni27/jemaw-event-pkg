@@ -1,0 +1,210 @@
+---
+import { env } from 'cloudflare:workers';
+import AdminLayout from '../../../layouts/AdminLayout.astro';
+import { formatBirr, type ItemRow, type PackageRow } from '../../../lib/catalog';
+import { bool, ids, int, price, routeId, str } from '../../../lib/form';
+
+const db = env.DB;
+const id = routeId(Astro.params.id);
+if (id === null) return new Response('Not found', { status: 404 });
+
+let pkg: PackageRow | null = null;
+if (id !== 'new') {
+  pkg = await db.prepare('SELECT * FROM packages WHERE id = ?').bind(id).first<PackageRow>();
+  if (!pkg) return new Response('Not found', { status: 404 });
+}
+const kind: 'package' | 'bundle' = pkg?.kind ?? (Astro.url.searchParams.get('kind') === 'bundle' ? 'bundle' : 'package');
+
+let error = '';
+let values: Partial<PackageRow> = pkg ?? { kind, visible: 1, sort: 0, price: null };
+let priceText = pkg?.price != null ? String(pkg.price) : '';
+let selectedItems: number[] = [];
+let selectedParts: number[] = [];
+
+if (pkg) {
+  selectedItems = (await db.prepare('SELECT item_id FROM package_items WHERE package_id = ? ORDER BY sort').bind(pkg.id).all<{ item_id: number }>()).results.map((r) => r.item_id);
+  selectedParts = (await db.prepare('SELECT package_id FROM bundle_packages WHERE bundle_id = ? ORDER BY sort').bind(pkg.id).all<{ package_id: number }>()).results.map((r) => r.package_id);
+}
+
+if (Astro.request.method === 'POST') {
+  const form = await Astro.request.formData();
+
+  if (form.get('action') === 'delete' && pkg) {
+    await db.prepare('DELETE FROM packages WHERE id = ?').bind(pkg.id).run();
+    return Astro.redirect('/admin/packages?saved=1', 303);
+  }
+
+  values = {
+    kind,
+    name_en: str(form, 'name_en', 120),
+    name_am: str(form, 'name_am', 120),
+    desc_en: str(form, 'desc_en', 1000),
+    desc_am: str(form, 'desc_am', 1000),
+    badge_en: str(form, 'badge_en', 40),
+    badge_am: str(form, 'badge_am', 40),
+    visible: bool(form, 'visible'),
+    sort: int(form, 'sort'),
+    price: null,
+  };
+  priceText = str(form, 'price', 20);
+  selectedItems = ids(form, 'items');
+  selectedParts = ids(form, 'parts').filter((p) => p !== pkg?.id);
+
+  try {
+    values.price = price(form, 'price');
+    if (!values.name_en) throw new Error('English name is required.');
+    if (kind === 'bundle' && selectedParts.length < 2) throw new Error('A bundle needs at least 2 packages.');
+
+    let pkgId = pkg?.id;
+    if (pkg) {
+      await db
+        .prepare(
+          `UPDATE packages SET name_en=?, name_am=?, desc_en=?, desc_am=?, price=?, badge_en=?, badge_am=?, visible=?, sort=?, updated_at=datetime('now') WHERE id=?`,
+        )
+        .bind(values.name_en, values.name_am, values.desc_en, values.desc_am, values.price, values.badge_en, values.badge_am, values.visible, values.sort, pkg.id)
+        .run();
+    } else {
+      const row = await db
+        .prepare(
+          `INSERT INTO packages (kind, name_en, name_am, desc_en, desc_am, price, badge_en, badge_am, visible, sort) VALUES (?,?,?,?,?,?,?,?,?,?) RETURNING id`,
+        )
+        .bind(kind, values.name_en, values.name_am, values.desc_en, values.desc_am, values.price, values.badge_en, values.badge_am, values.visible, values.sort)
+        .first<{ id: number }>();
+      pkgId = row!.id;
+    }
+
+    await db.batch([
+      db.prepare('DELETE FROM package_items WHERE package_id = ?').bind(pkgId),
+      db.prepare('DELETE FROM bundle_packages WHERE bundle_id = ?').bind(pkgId),
+      ...selectedItems.map((itemId, i) => db.prepare('INSERT INTO package_items (package_id, item_id, sort) VALUES (?,?,?)').bind(pkgId, itemId, i)),
+      ...(kind === 'bundle' ? selectedParts.map((partId, i) => db.prepare('INSERT INTO bundle_packages (bundle_id, package_id, sort) VALUES (?,?,?)').bind(pkgId, partId, i)) : []),
+    ]);
+    return Astro.redirect('/admin/packages?saved=1', 303);
+  } catch (e) {
+    error = e instanceof Error ? e.message : 'Could not save.';
+    Astro.response.status = 400;
+  }
+}
+
+const { results: allItems } = await db.prepare('SELECT * FROM items ORDER BY sort, id').all<ItemRow>();
+const { results: otherPackages } = await db
+  .prepare("SELECT * FROM packages WHERE kind = 'package' AND id != ? ORDER BY sort, id")
+  .bind(pkg?.id ?? 0)
+  .all<PackageRow>();
+const label = kind === 'bundle' ? 'bundle' : 'package';
+const title = pkg ? `Edit ${label}: ${pkg.name_en}` : `New ${label}`;
+---
+
+<AdminLayout title={title} active="packages">
+  <form method="post" class="space-y-6">
+    {error && <p class="error" role="alert">{error}</p>}
+
+    <div class="card grid gap-4 md:grid-cols-2">
+      <div class="field">
+        <label for="name_en">Name (English)</label>
+        <input id="name_en" name="name_en" type="text" required maxlength="120" value={values.name_en ?? ''} />
+      </div>
+      <div class="field">
+        <label for="name_am">Name (Amharic)</label>
+        <input id="name_am" name="name_am" type="text" maxlength="120" lang="am" value={values.name_am ?? ''} />
+      </div>
+      <div class="field">
+        <label for="desc_en">Short description (English)</label>
+        <textarea id="desc_en" name="desc_en" maxlength="1000">{values.desc_en ?? ''}</textarea>
+      </div>
+      <div class="field">
+        <label for="desc_am">Short description (Amharic)</label>
+        <textarea id="desc_am" name="desc_am" maxlength="1000" lang="am">{values.desc_am ?? ''}</textarea>
+      </div>
+      <p class="hint md:col-span-2">If an Amharic field is left empty, the Amharic site shows the English text.</p>
+    </div>
+
+    <div class="card grid gap-4 md:grid-cols-3">
+      <div class="field">
+        <label for="price">Price (Birr)</label>
+        <input id="price" name="price" type="text" inputmode="numeric" placeholder="e.g. 7000" value={priceText} />
+        <p class="hint">Leave empty to show "Call for price".</p>
+      </div>
+      <div class="field">
+        <label for="badge_en">Badge (English)</label>
+        <input id="badge_en" name="badge_en" type="text" maxlength="40" placeholder="e.g. Most popular" value={values.badge_en ?? ''} />
+        <p class="hint">Optional. Highlights the card.</p>
+      </div>
+      <div class="field">
+        <label for="badge_am">Badge (Amharic)</label>
+        <input id="badge_am" name="badge_am" type="text" maxlength="40" lang="am" value={values.badge_am ?? ''} />
+      </div>
+      <div class="field">
+        <label for="sort">Display order</label>
+        <input id="sort" name="sort" type="number" value={values.sort ?? 0} />
+        <p class="hint">Lower numbers show first.</p>
+      </div>
+      <div class="flex items-center gap-2 md:col-span-2">
+        <input id="visible" name="visible" type="checkbox" checked={!!values.visible} class="h-5 w-5" />
+        <label for="visible" class="font-semibold">Show on the website</label>
+      </div>
+    </div>
+
+    {
+      kind === 'bundle' && (
+        <fieldset class="card">
+          <legend class="label px-1">Packages in this bundle</legend>
+          {otherPackages.length === 0 ? (
+            <p class="text-sm">Create at least 2 packages first.</p>
+          ) : (
+            <ul class="mt-2 grid gap-2 sm:grid-cols-2">
+              {otherPackages.map((p) => (
+                <li>
+                  <label class="flex items-center gap-2">
+                    <input type="checkbox" name="parts" value={p.id} checked={selectedParts.includes(p.id)} class="h-5 w-5" />
+                    <span>
+                      {p.name_en} <span class="text-sm text-forest-900/60">({p.price != null ? formatBirr(p.price, 'en') : 'no price'})</span>
+                    </span>
+                  </label>
+                </li>
+              ))}
+            </ul>
+          )}
+          <p class="hint">The bundle shows everything its packages include. "Save X Birr" appears when the bundle costs less than its packages together.</p>
+        </fieldset>
+      )
+    }
+
+    <fieldset class="card">
+      <legend class="label px-1">{kind === 'bundle' ? 'Extra items (optional)' : 'Items in this package'}</legend>
+      {
+        allItems.length === 0 ? (
+          <p class="text-sm">
+            No items yet. <a href="/admin/items/new" class="underline">Create an item</a>.
+          </p>
+        ) : (
+          <ul class="mt-2 grid gap-2 sm:grid-cols-2">
+            {allItems.map((i) => (
+              <li>
+                <label class="flex items-center gap-2">
+                  <input type="checkbox" name="items" value={i.id} checked={selectedItems.includes(i.id)} class="h-5 w-5" />
+                  <span>{i.name_en}</span>
+                </label>
+              </li>
+            ))}
+          </ul>
+        )
+      }
+    </fieldset>
+
+    <div class="flex flex-wrap items-center gap-3">
+      <button class="btn">Save</button>
+      <a href="/admin/packages" class="btn-light">Cancel</a>
+    </div>
+  </form>
+
+  {
+    pkg && (
+      <form method="post" class="mt-10 border-t border-forest-900/10 pt-6" onsubmit="return confirm('Delete this for good?')">
+        <input type="hidden" name="action" value="delete" />
+        <button class="btn-danger">Delete {label}</button>
+        <p class="hint">Tip: untick "Show on the website" to hide it without deleting.</p>
+      </form>
+    )
+  }
+</AdminLayout>

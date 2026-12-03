@@ -1,0 +1,97 @@
+---
+import { env } from 'cloudflare:workers';
+import AdminLayout from '../../layouts/AdminLayout.astro';
+import { getSettings, SETTING_KEYS, type Settings } from '../../lib/catalog';
+import { str, url } from '../../lib/form';
+
+const db = env.DB;
+let error = '';
+let values: Settings = await getSettings(db);
+
+if (Astro.request.method === 'POST') {
+  const form = await Astro.request.formData();
+  try {
+    const phone = str(form, 'phone', 40);
+    if (!/^\+?[\d\s()-]{7,20}$/.test(phone)) throw new Error('Enter a valid phone number, for example +251 911 234 567.');
+    const next: Settings = {
+      phone,
+      hours_en: str(form, 'hours_en', 120),
+      hours_am: str(form, 'hours_am', 120),
+      instagram_url: url(form, 'instagram_url'),
+      tiktok_url: url(form, 'tiktok_url'),
+      facebook_url: url(form, 'facebook_url'),
+      telegram_url: url(form, 'telegram_url'),
+      followers_instagram: str(form, 'followers_instagram', 20),
+      followers_tiktok: str(form, 'followers_tiktok', 20),
+      followers_facebook: str(form, 'followers_facebook', 20),
+      followers_telegram: str(form, 'followers_telegram', 20),
+    };
+    values = next;
+    await db.batch(
+      SETTING_KEYS.map((k) =>
+        db.prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').bind(k, next[k]),
+      ),
+    );
+    return Astro.redirect('/admin/settings?saved=1', 303);
+  } catch (e) {
+    error = e instanceof Error ? e.message : 'Could not save.';
+    // Keep what was typed so nothing is lost.
+    for (const k of SETTING_KEYS) values[k] = str(form, k, 500);
+    Astro.response.status = 400;
+  }
+}
+
+const platforms = [
+  { key: 'instagram', label: 'Instagram' },
+  { key: 'tiktok', label: 'TikTok' },
+  { key: 'facebook', label: 'Facebook' },
+  { key: 'telegram', label: 'Telegram (optional)' },
+] as const;
+---
+
+<AdminLayout title="Settings" active="settings">
+  <form method="post" class="space-y-6">
+    {error && <p class="error" role="alert">{error}</p>}
+
+    <section class="card space-y-4">
+      <h2 class="text-lg font-semibold">Booking phone</h2>
+      <div class="field max-w-sm">
+        <label for="phone">Phone number</label>
+        <input id="phone" name="phone" type="tel" required value={values.phone} placeholder="+251 911 234 567" />
+        <p class="hint">Every "Call to book" button on the site dials this number.</p>
+      </div>
+      <div class="grid gap-4 md:grid-cols-2">
+        <div class="field">
+          <label for="hours_en">Business hours (English)</label>
+          <input id="hours_en" name="hours_en" type="text" value={values.hours_en} placeholder="Mon to Sat, 9 AM to 6 PM" />
+        </div>
+        <div class="field">
+          <label for="hours_am">Business hours (Amharic)</label>
+          <input id="hours_am" name="hours_am" type="text" lang="am" value={values.hours_am} />
+        </div>
+      </div>
+      <p class="hint">Leave hours empty to hide them.</p>
+    </section>
+
+    <section class="card space-y-4">
+      <h2 class="text-lg font-semibold">Social links and follower counts</h2>
+      <p class="hint">Empty fields stay hidden on the site. Follower counts are shown as typed, for example "25K".</p>
+      {
+        platforms.map((p) => (
+          <div class="grid gap-4 md:grid-cols-[2fr_1fr]">
+            <div class="field">
+              <label for={`${p.key}_url`}>{p.label} link</label>
+              <input id={`${p.key}_url`} name={`${p.key}_url`} type="url" placeholder="https://" value={values[`${p.key}_url` as keyof Settings]} />
+            </div>
+            <div class="field">
+              <label for={`followers_${p.key}`}>Followers</label>
+              <input id={`followers_${p.key}`} name={`followers_${p.key}`} type="text" value={values[`followers_${p.key}` as keyof Settings]} />
+            </div>
+          </div>
+        ))
+      }
+    </section>
+
+    <button class="btn">Save settings</button>
+  </form>
+</AdminLayout>

@@ -1,0 +1,6 @@
+---
+// Send visitors to their language: Amharic if the browser prefers it, otherwise English.
+const accept = Astro.request.headers.get('accept-language') ?? '';
+const lang = /^\s*am\b/i.test(accept) ? 'am' : 'en';
+return Astro.redirect(`/${lang}`, 302);
+---

@@ -1,0 +1,45 @@
+---
+import { env } from 'cloudflare:workers';
+import AdminLayout from '../../layouts/AdminLayout.astro';
+import { checkCredentials, clientIp, createSession, isRateLimited, recordFailedAttempt } from '../../lib/auth';
+import { str } from '../../lib/form';
+
+if (Astro.locals.admin) return Astro.redirect('/admin/packages');
+
+let error = '';
+let email = '';
+if (Astro.request.method === 'POST') {
+  const form = await Astro.request.formData();
+  email = str(form, 'email', 200);
+  const password = str(form, 'password', 200);
+  const ip = clientIp(Astro.request);
+  if (await isRateLimited(env.DB, ip)) {
+    error = 'Too many failed attempts. Please wait 15 minutes and try again.';
+    Astro.response.status = 429;
+  } else {
+    const admin = email && password ? await checkCredentials(env.DB, email, password) : null;
+    if (admin) {
+      await createSession(env.DB, Astro.cookies, admin.id, Astro.url.protocol === 'https:');
+      return Astro.redirect('/admin/packages');
+    }
+    await recordFailedAttempt(env.DB, ip);
+    error = 'Wrong email or password.';
+    Astro.response.status = 401;
+  }
+}
+---
+
+<AdminLayout title="Sign in">
+  <form method="post" class="card mx-auto max-w-sm space-y-4">
+    {error && <p class="error" role="alert">{error}</p>}
+    <div class="field">
+      <label for="email">Email</label>
+      <input id="email" name="email" type="email" autocomplete="username" required value={email} />
+    </div>
+    <div class="field">
+      <label for="password">Password</label>
+      <input id="password" name="password" type="password" autocomplete="current-password" required />
+    </div>
+    <button class="btn w-full justify-center">Sign in</button>
+  </form>
+</AdminLayout>
